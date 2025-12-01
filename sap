@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>나만의 혼자 여행 플래너</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      max-width: 720px;
+      margin: 40px auto;
+      padding: 0 16px;
+      line-height: 1.5;
+    }
+    h1, h2 {
+      margin-bottom: 8px;
+    }
+    form {
+      border: 1px solid #ddd;
+      padding: 16px;
+      border-radius: 8px;
+      margin-bottom: 24px;
+    }
+    label {
+      display: block;
+      margin-top: 8px;
+      font-weight: 600;
+    }
+    input, textarea {
+      width: 100%;
+      padding: 8px;
+      margin-top: 4px;
+      box-sizing: border-box;
+    }
+    button {
+      margin-top: 12px;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+    }
+    button.save {
+      background: #1a87ff;
+      color: white;
+    }
+    button.delete {
+      background: #eee;
+      margin-left: 8px;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+    li {
+      border: 1px solid #eee;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .plan-title {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .plan-meta {
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 6px;
+    }
+    .empty {
+      color: #999;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <h1>나만의 혼자 여행 플래너</h1>
+  <p>가고 싶은 여행을 적고, 브라우저에 저장해서 나만의 플래너로 써봐.</p>
+
+  <h2>새 여행 계획 만들기</h2>
+  <form id="plan-form">
+    <label>
+      여행지
+      <input type="text" id="destination" placeholder="예: 삿포로, 교토, 오키나와" required />
+    </label>
+
+    <label>
+      여행 날짜
+      <input type="text" id="dates" placeholder="예: 2026-01-03 ~ 2026-01-06" />
+    </label>
+
+    <label>
+      예산 (원)
+      <input type="number" id="budget" placeholder="예: 800000" />
+    </label>
+
+    <label>
+      메모 / 일정 요약
+      <textarea id="notes" rows="3" placeholder="가고 싶은 카페, 맛집, 산책 코스 등 자유롭게 적기"></textarea>
+    </label>
+
+    <button type="submit" class="save">여행 계획 저장하기</button>
+  </form>
+
+  <h2>나의 여행 리스트</h2>
+  <p id="empty-text" class="empty">아직 저장된 여행이 없어. 위에서 하나 만들어봐!</p>
+  <ul id="plan-list"></ul>
+
+  <script>
+    const STORAGE_KEY = "my_travel_plans_v1";
+
+    const form = document.getElementById("plan-form");
+    const destinationInput = document.getElementById("destination");
+    const datesInput = document.getElementById("dates");
+    const budgetInput = document.getElementById("budget");
+    const notesInput = document.getElementById("notes");
+    const planList = document.getElementById("plan-list");
+    const emptyText = document.getElementById("empty-text");
+
+    function loadPlans() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return [];
+        return JSON.parse(raw);
+      } catch (e) {
+        console.error("load error", e);
+        return [];
+      }
+    }
+
+    function savePlans(plans) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(plans));
+    }
+
+    function renderPlans() {
+      const plans = loadPlans();
+      planList.innerHTML = "";
+
+      if (plans.length === 0) {
+        emptyText.style.display = "block";
+        return;
+      } else {
+        emptyText.style.display = "none";
+      }
+
+      plans.forEach((plan, index) => {
+        const li = document.createElement("li");
+
+        const title = document.createElement("div");
+        title.className = "plan-title";
+        title.textContent = plan.destination;
+
+        const meta = document.createElement("div");
+        meta.className = "plan-meta";
+        const dateText = plan.dates ? `📅 ${plan.dates}` : "📅 날짜 미정";
+        const budgetText = plan.budget
+          ? ` · 💸 예산 ${Number(plan.budget).toLocaleString()}원`
+          : "";
+        meta.textContent = dateText + budgetText;
+
+        const notes = document.createElement("div");
+        notes.textContent = plan.notes || "";
+
+        const deleteBtn = document.createElement("button");
+        deleteBtn.className = "delete";
+        deleteBtn.type = "button";
+        deleteBtn.textContent = "삭제";
+        deleteBtn.addEventListener("click", () => {
+          const updated = loadPlans().filter((_, i) => i !== index);
+          savePlans(updated);
+          renderPlans();
+        });
+
+        li.appendChild(title);
+        li.appendChild(meta);
+        li.appendChild(notes);
+        li.appendChild(deleteBtn);
+
+        planList.appendChild(li);
+      });
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+
+      const destination = destinationInput.value.trim();
+      const dates = datesInput.value.trim();
+      const budget = budgetInput.value.trim();
+      const notes = notesInput.value.trim();
+
+      if (!destination) {
+        alert("여행지는 꼭 적어줘!");
+        return;
+      }
+
+      const plans = loadPlans();
+      plans.push({
+        destination,
+        dates,
+        budget,
+        notes,
+        createdAt: new Date().toISOString(),
+      });
+      savePlans(plans);
+      renderPlans();
+
+      form.reset();
+    });
+
+    // 첫 로딩 시 기존 데이터 렌더링
+    renderPlans();
+  </script>
+</body>
+</html>
