@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>손글씨 블로그</title>
+  <style>
+    :root {
+      --bg: #fafaf7; --card: #fff; --text: #222; --muted: #777; --line: #e6e4dd;
+      --accent: #2f6f4f; --warn: #b5651d; --bad: #b3261e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif;
+      background: var(--bg); color: var(--text);
+      max-width: 760px; margin: 32px auto; padding: 0 16px; line-height: 1.6;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    header h1 { margin: 0; font-size: 22px; }
+    header p { margin: 0; color: var(--muted); font-size: 13px; }
+    button {
+      padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line);
+      background: var(--card); cursor: pointer; font-size: 14px;
+    }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+    input.title, textarea {
+      width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 10px;
+      font: inherit; background: #fff;
+    }
+    input.title { font-size: 18px; font-weight: 600; margin-bottom: 10px; }
+    textarea { min-height: 320px; resize: vertical; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-top: 10px; }
+    .stat { font-size: 12px; color: var(--muted); }
+    .stat b { display: block; font-size: 16px; color: var(--text); }
+    .toast {
+      position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+      background: #333; color: #fff; padding: 10px 16px; border-radius: 8px; font-size: 14px;
+      opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw;
+    }
+    .toast.show { opacity: 1; }
+    .badge { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+    .badge.good { background: #e3f1e8; color: var(--accent); }
+    .badge.warn { background: #fbefe2; color: var(--warn); }
+    .badge.bad { background: #fbe4e2; color: var(--bad); }
+    .post-title { font-size: 18px; font-weight: 700; cursor: pointer; }
+    .meta { font-size: 13px; color: var(--muted); }
+    .body { white-space: pre-wrap; margin-top: 10px; }
+    .replay { white-space: pre-wrap; border: 1px dashed var(--line); border-radius: 6px; padding: 10px; min-height: 80px; background: #fcfcfa; margin-top: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    ul.flags { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--warn); }
+    .empty { color: var(--muted); font-size: 14px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>✍️ 손글씨 블로그</h1>
+      <p>붙여넣기 금지 · 타이핑 과정 기록 · 작성 과정 재생으로 "사람이 직접 쓴 글"을 증명합니다.</p>
+    </div>
+    <button class="primary" id="newBtn">새 글 쓰기</button>
+  </header>
+
+  <!-- 작성 화면 -->
+  <section id="editor" class="card hidden">
+    <input class="title" id="title" placeholder="제목" autocomplete="off" spellcheck="false"
+           data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" />
+    <textarea id="content" placeholder="여기에 직접 타이핑하세요. 붙여넣기·드래그 입력은 차단됩니다."
+              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+              data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false"></textarea>
+    <div class="stats" id="liveStats"></div>
+    <div class="row">
+      <button class="primary" id="publishBtn">발행</button>
+      <button id="cancelBtn">취소</button>
+    </div>
+  </section>
+
+  <!-- 글 목록 -->
+  <section id="list"></section>
+
+  <div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const STORAGE_KEY = 'handwritten-blog-posts';
+  const BURST_LIMIT = 30;     // 한 번의 입력으로 들어올 수 있는 최대 글자 수
+  const MIN_CHARS = 50;       // 발행 최소 글자 수
+
+  const $ = (id) => document.getElementById(id);
+  const editor = $('editor'), titleEl = $('title'), contentEl = $('content');
+  const listEl = $('list'), liveStats = $('liveStats');
+
+  // ---------- 저장소 ----------
+  function loadPosts() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch { return []; }
+  }
+  function savePosts(posts) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(posts)); }
+    catch { toast('저장 공간이 부족합니다.'); }
+  }
+
+  function toast(msg) {
+    const t = $('toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+
+  // ---------- 작성 세션 ----------
+  let session = null;
+  function newSession() {
+    return {
+      start: Date.now(),
+      log: [],             // [ms, 시작위치, 삭제길이, 삽입문자열] — 재생용
+      keyTimes: [],        // keydown 시각 — 리듬 분석용
+      prev: '',
+      blockedPaste: 0,
+      bursts: 0,
+      deletions: 0,
+      blurs: 0,
+      activeMs: 0,
+      lastInput: 0,
+    };
+  }
+
+  // 붙여넣기 / 드래그 / 자동 삽입 차단
+  const blockMsg = '붙여넣기는 사용할 수 없어요. 직접 타이핑해 주세요.';
+  for (const el of [titleEl, contentEl]) {
+    el.addEventListener('paste', (e) => { e.preventDefault(); session && session.blockedPaste++; toast(blockMsg); });
+    el.addEventListener('drop', (e) => { e.preventDefault(); session && session.blockedPaste++; toast(blockMsg); });
+    el.addEventListener('beforeinput', (e) => {
+      const t = e.inputType || '';
+      if (t === 'insertFromPaste' || t === 'insertFromDrop' || t === 'insertReplacementText' || t === 'insertFromYank') {
+        e.preventDefault(); session && session.blockedPaste++; toast(blockMsg);
+      }
+    });
+  }
+
+  contentEl.addEventListener('keydown', (e) => {
+    if (!session) return;
+    if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter' || e.key === 'Process') {
+      session.keyTimes.push(performance.now());
+    }
+  });
+
+  // 입력마다 이전 값과 비교해 변경분(diff)을 기록
+  contentEl.addEventListener('input', () => {
+    if (!session) return;
+    const now = Date.now();
+    const prev = session.prev, cur = contentEl.value;
+    let s = 0;
+    while (s < prev.length && s < cur.length && prev[s] === cur[s]) s++;
+    let ep = prev.length, ec = cur.length;
+    while (ep > s && ec > s && prev[ep - 1] === cur[ec - 1]) { ep--; ec--; }
+    const delLen = ep - s, ins = cur.slice(s, ec);
+
+    // 한 번에 너무 많은 글자가 들어오면 (확장 프로그램, 자동 입력 등) 되돌림
+    if (ins.length > BURST_LIMIT) {
+      session.bursts++;
+      contentEl.value = prev;
+      contentEl.selectionStart = contentEl.selectionEnd = s;
+      toast(`한 번에 ${ins.length}자가 입력되어 취소했어요. 직접 타이핑해 주세요.`);
+      return;
+    }
+    if (delLen > 0) session.deletions++;
+    if (session.lastInput && now - session.lastInput < 5000) session.activeMs += now - session.lastInput;
+    session.lastInput = now;
+    session.log.push([now - session.start, s, delLen, ins]);
+    session.prev = cur;
+    renderLiveStats();
+  });
+
+  window.addEventListener('blur', () => { if (session && !editor.classList.contains('hidden')) session.blurs++; });
+
+  // ---------- 분석 ----------
+  function analyze(sess, text) {
+    const chars = text.replace(/\s/g, '').length;
+    const minutes = Math.max(sess.activeMs / 60000, 1 / 60);
+    const cpm = Math.round(chars / minutes);
+
+    // 키 입력 간격의 변동계수(CV): 사람은 불규칙(보통 0.5 이상), 자동 입력기는 매우 일정함
+    const gaps = [];
+    for (let i = 1; i < sess.keyTimes.length; i++) {
+      const g = sess.keyTimes[i] - sess.keyTimes[i - 1];
+      if (g > 0 && g < 2000) gaps.push(g);
+    }
+    let cv = null;
+    if (gaps.length > 30) {
+      const mean = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+      const sd = Math.sqrt(gaps.reduce((a, b) => a + (b - mean) ** 2, 0) / gaps.length);
+      cv = sd / mean;
+    }
+
+    let score = 100;
+    const flags = [];
+    if (sess.bursts) { score -= Math.min(40, sess.bursts * 15); flags.push(`대량 자동 입력 시도 ${sess.bursts}회`); }
+    if (sess.blockedPaste) { score -= Math.min(20, sess.blockedPaste * 5); flags.push(`붙여넣기 시도 ${sess.blockedPaste}회`); }
+    if (cv !== null && cv < 0.3) { score -= 35; flags.push('타이핑 리듬이 기계처럼 일정함'); }
+    if (cpm > 1200) { score -= 55; flags.push(`사람이 낼 수 없는 속도 (분당 ${cpm}자)`); }
+    else if (cpm > 700) { score -= 25; flags.push(`비정상적으로 빠른 속도 (분당 ${cpm}자)`); }
+    if (chars > 300 && sess.deletions === 0) { score -= 15; flags.push('긴 글인데 수정·삭제가 한 번도 없음'); }
+    if (sess.blurs > 10) { score -= 10; flags.push(`작성 중 다른 창으로 ${sess.blurs}회 이동`); }
+    score = Math.max(0, score);
+    return { chars, cpm, cv, score, flags, activeMin: +(sess.activeMs / 60000).toFixed(1) };
+  }
+
+  function badge(score) {
+    if (score >= 80) return `<span class="badge good">✔ 직접 작성 인증 ${score}</span>`;
+    if (score >= 50) return `<span class="badge warn">△ 확인 필요 ${score}</span>`;
+    return `<span class="badge bad">✖ 의심 ${score}</span>`;
+  }
+
+  function renderLiveStats() {
+    const a = analyze(session, contentEl.value);
+    liveStats.innerHTML = `
+      <div class="stat">글자 수<b>${a.chars}</b></div>
+      <div class="stat">실제 작성 시간<b>${a.activeMin}분</b></div>
+      <div class="stat">속도<b>${a.cpm}자/분</b></div>
+      <div class="stat">수정 횟수<b>${session.deletions}</b></div>
+      <div class="stat">차단된 붙여넣기<b>${session.blockedPaste}</b></div>
+      <div class="stat">신뢰 점수<b>${a.score}</b></div>`;
+  }
+
+  // ---------- 화면 전환 ----------
+  function openEditor() {
+    session = newSession();
+    titleEl.value = ''; contentEl.value = '';
+    editor.classList.remove('hidden');
+    renderLiveStats();
+    titleEl.focus();
+  }
+  function closeEditor() { session = null; editor.classList.add('hidden'); }
+
+  $('newBtn').onclick = openEditor;
+  $('cancelBtn').onclick = () => { if (!contentEl.value || confirm('작성 중인 글을 버릴까요?')) closeEditor(); };
+
+  $('publishBtn').onclick = () => {
+    const title = titleEl.value.trim(), text = contentEl.value;
+    if (!title) return toast('제목을 입력하세요.');
+    if (text.replace(/\s/g, '').length < MIN_CHARS) return toast(`본문을 ${MIN_CHARS}자 이상 써 주세요.`);
+    const a = analyze(session, text);
+    if (a.score < 50 && !confirm(`신뢰 점수가 ${a.score}점입니다. "의심" 표시와 함께 발행될 수 있어요. 계속할까요?`)) return;
+    const posts = loadPosts();
+    posts.unshift({ id: Date.now(), title, text, createdAt: new Date().toISOString(), analysis: a, log: session.log });
+    savePosts(posts);
+    closeEditor();
+    renderList();
+    toast('발행했습니다.');
+  };
+
+  // ---------- 목록 / 상세 ----------
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function renderList() {
+    const posts = loadPosts();
+    if (!posts.length) { listEl.innerHTML = '<p class="empty">아직 글이 없어요. 첫 글을 직접 써 보세요.</p>'; return; }
+    listEl.innerHTML = posts.map((p) => {
+      const a = p.analysis;
+      return `
+      <article class="card" data-id="${p.id}">
+        <div class="post-title" data-act="toggle">${esc(p.title)}</div>
+        <div class="meta">${new Date(p.createdAt).toLocaleString('ko-KR')} · ${a.chars}자 · 작성 ${a.activeMin}분 · ${badge(a.score)}</div>
+        <div class="detail hidden">
+          <div class="body">${esc(p.text)}</div>
+          ${a.flags.length ? `<ul class="flags">${a.flags.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>` : ''}
+          <div class="row">
+            <button data-act="replay">▶ 작성 과정 재생</button>
+            <button data-act="delete">삭제</button>
+          </div>
+          <div class="replay hidden"></div>
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  let replayTimer = null;
+  function replay(post, box) {
+    clearTimeout(replayTimer);
+    box.classList.remove('hidden');
+    let text = '', i = 0;
+    const log = post.log;
+    // 실제 시간 흐름을 압축: 긴 멈춤은 최대 400ms, 전체 약 20배속
+    const step = () => {
+      if (i >= log.length) return;
+      const [, s, del, ins] = log[i];
+      text = text.slice(0, s) + ins + text.slice(s + del);
+      box.textContent = text + '▌';
+      i++;
+      if (i < log.length) {
+        const gap = log[i][0] - log[i - 1][0];
+        replayTimer = setTimeout(step, Math.min(400, gap / 20));
+      } else box.textContent = text;
+    };
+    step();
+  }
+
+  listEl.addEventListener('click', (e) => {
+    const act = e.target.dataset.act; if (!act) return;
+    const card = e.target.closest('article');
+    const id = Number(card.dataset.id);
+    const posts = loadPosts(); const post = posts.find((p) => p.id === id);
+    if (act === 'toggle') card.querySelector('.detail').classList.toggle('hidden');
+    if (act === 'replay') replay(post, card.querySelector('.replay'));
+    if (act === 'delete' && confirm('이 글을 삭제할까요?')) { savePosts(posts.filter((p) => p.id !== id)); renderList(); }
+  });
+
+  renderList();
+})();
+</script>
+</body>
+</html>
