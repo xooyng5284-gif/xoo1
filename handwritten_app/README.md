@@ -21,6 +21,7 @@ flutter test           # 테스트 11개
 | 입력 변경을 시간과 함께 모두 기록 | `WritingSession.onChange` |
 | 신뢰 점수 (속도, 입력 리듬, 수정 여부, 앱 이탈, 붙여넣기 시도) | `WritingSession.analyze` |
 | 작성 과정 재생 (약 20배속) | `lib/src/screens.dart` (`PostScreen`) |
+| iOS 서드파티 키보드 금지 — AI 키보드 앱을 쓸 수 없고 아이폰 기본 키보드만 나옴 (Gboard 등 일반 키보드도 함께 막힘) | `ios/Runner/AppDelegate.swift` |
 | 안드로이드 화면 분할 금지 | `android/app/src/main/AndroidManifest.xml` (`resizeableActivity="false"`) |
 
 ## 아직 없는 것 (실서비스 전에 필요)
@@ -30,7 +31,9 @@ flutter test           # 테스트 11개
 - **앱 무결성 검증**: iOS App Attest / Android Play Integrity로 "진짜 이 앱에서 쓴 기록"인지 서버가 확인해야 합니다.
 - **iOS 글쓰기 도구(Apple Intelligence)**: Flutter 입력창에서 끄는 공식 설정이 아직 없어 막지 못합니다.
   네이티브 쪽 처리가 필요합니다.
-- **키보드 속 AI 기능 (갤럭시 AI, Gboard 등)**: 30자 이하로 넣는 경우는 못 막습니다. 확실히 막으려면 앱 전용 키보드가 필요합니다.
+- **안드로이드 키보드 속 AI 기능 (갤럭시 AI, Gboard 등)**: 30자 이하로 넣는 경우는 못 막습니다.
+  안드로이드는 키보드를 강제로 막을 수 없어서, 현재 키보드를 확인해 허용 목록 밖이면 글쓰기를 막는 방식이 필요합니다.
+  (iOS는 서드파티 키보드 금지로 해결. 단, 아이폰 기본 키보드에 들어간 Apple Intelligence 기능은 별개)
 - **보고 따라 치기**: 다른 기기에 띄운 글을 옮겨 치는 것은 막을 수 없습니다. 쓰는 방식(멈춤, 수정 패턴) 분석을 더 넣어야 합니다.
 - **기준값 조정**: 30자, 분당 700·1,200자, 리듬 0.3 같은 값은 추정치입니다. 실제 사용자 데이터로 맞춰야 합니다.
   특히 영어 스와이프 입력은 단어를 통째로 넣기 때문에 확인이 필요합니다.
